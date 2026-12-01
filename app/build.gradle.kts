@@ -10,8 +10,8 @@ plugins {
   id("dev.rikka.tools.materialthemebuilder")
 }
 
-val verName = "2.7.23"
-val verCode = 2072300
+val verName = "2.7.24"
+val verCode = 2072400
 
 android {
   compileSdk = 34
