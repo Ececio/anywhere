@@ -3,7 +3,6 @@ package com.absinthe.anywhere_.ui.shortcuts
 import android.animation.LayoutTransition
 import android.app.Activity
 import android.app.SearchManager
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -227,12 +226,7 @@ class ThirdAppsShortcutActivity : AppBarActivity<ActivityThirdAppsShortcutBindin
    * fields and save the card to the current page.
    */
   private fun openEditor(shortcut: ThirdAppShortcut) {
-    val component = resolveComponent(shortcut.toIntent())
-    val entity = ThirdAppShortcutConverter.toEntity(
-      shortcut = shortcut,
-      resolvedPackage = component?.packageName,
-      resolvedClass = component?.className
-    )
+    val entity = ThirdAppShortcutConverter.toEntity(shortcut)
     // Keep the shortcut's own icon; the card would otherwise fall back to the app icon.
     entity.iconUri = saveShortcutIcon(
       key = "${shortcut.packageName}_${shortcut.id}",
@@ -243,8 +237,11 @@ class ThirdAppsShortcutActivity : AppBarActivity<ActivityThirdAppsShortcutBindin
   }
 
   private fun openEditor(draft: ShortcutDraft) {
-    val component = resolveComponent(draft.intent)
-    val packageName = component?.packageName ?: draft.intent.`package`.orEmpty()
+    val component = draft.intent.component
+    val packageName = component?.packageName
+      ?: draft.intent.`package`
+      ?: resolvePackage(draft.intent)
+      ?: ""
     val appLabel = if (packageName.isBlank()) {
       ""
     } else {
@@ -261,6 +258,7 @@ class ThirdAppsShortcutActivity : AppBarActivity<ActivityThirdAppsShortcutBindin
       className = component?.className,
       action = draft.intent.action.orEmpty(),
       data = draft.intent.dataString.orEmpty(),
+      type = draft.intent.type.orEmpty(),
       extras = draft.intent.extras.toExtraItems()
     )
     entity.iconUri = saveShortcutIcon(
@@ -286,13 +284,12 @@ class ThirdAppsShortcutActivity : AppBarActivity<ActivityThirdAppsShortcutBindin
     })
   }
 
-  private fun resolveComponent(intent: Intent): ComponentName? {
-    intent.component?.let { return it }
+  private fun resolvePackage(intent: Intent): String? {
     // Do not use MATCH_DEFAULT_ONLY: shortcut intents often carry MAIN/LAUNCHER categories
     // instead of CATEGORY_DEFAULT.
     return packageManager.resolveActivity(intent, 0)
       ?.activityInfo
-      ?.let { ComponentName(it.packageName, it.name) }
+      ?.packageName
   }
 
   private fun Bundle?.toExtraItems(): List<ExtraBean.ExtraItem> {

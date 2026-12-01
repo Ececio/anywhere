@@ -23,6 +23,7 @@ class ThirdAppShortcutConverterTest {
     label: String = "Shortcut",
     action: String? = null,
     data: String? = null,
+    mimeType: String? = null,
     targetPackage: String? = null,
     component: String? = null,
     extras: Map<String, String> = emptyMap()
@@ -35,7 +36,7 @@ class ThirdAppShortcutConverterTest {
     rank = 0,
     action = action,
     data = data,
-    mimeType = null,
+    mimeType = mimeType,
     flags = 0,
     targetPackage = targetPackage,
     component = component,
@@ -92,24 +93,22 @@ class ThirdAppShortcutConverterTest {
   }
 
   @Test
-  fun usesResolvedComponentForImplicitIntent() {
+  fun keepsImplicitIntentImplicit() {
     val entity = ThirdAppShortcutConverter.toEntity(
       shortcut(
         packageName = "com.example.app",
         label = "Scan",
         action = "com.example.app.action.SCAN"
-      ),
-      resolvedPackage = "com.example.app",
-      resolvedClass = "com.example.app.ScanActivity"
+      )
     )
 
     assertEquals("com.example.app", entity.param1)
-    assertEquals("com.example.app.ScanActivity", entity.param2)
+    assertEquals("", entity.param2)
     assertEquals("com.example.app.action.SCAN", bean(entity).action)
   }
 
   @Test
-  fun keepsActionOnlyIntentImplicit() {
+  fun keepsActionOnlyIntentImplicitWithItsPackage() {
     val entity = ThirdAppShortcutConverter.toEntity(
       shortcut(
         packageName = "com.example.app",
@@ -118,9 +117,24 @@ class ThirdAppShortcutConverterTest {
       )
     )
 
-    assertEquals("", entity.param1)
+    assertEquals("com.example.app", entity.param1)
     assertEquals("", entity.param2)
     assertEquals("android.intent.action.POWER_USAGE_SUMMARY", bean(entity).action)
+  }
+
+  @Test
+  fun keepsMimeTypeOfImplicitIntent() {
+    val entity = ThirdAppShortcutConverter.toEntity(
+      shortcut(
+        packageName = "com.miui.notes",
+        label = "New audio note",
+        action = "android.intent.action.INSERT_OR_EDIT",
+        mimeType = "text/audio"
+      )
+    )
+
+    assertEquals("", entity.param2)
+    assertEquals("text/audio", bean(entity).type)
   }
 
   @Test
@@ -138,18 +152,16 @@ class ThirdAppShortcutConverterTest {
   }
 
   @Test
-  fun keepsDataForResolvedIntent() {
+  fun keepsDataOfImplicitIntent() {
     val entity = ThirdAppShortcutConverter.toEntity(
       shortcut(
         label = "Dial",
         data = "tel:10086"
-      ),
-      resolvedPackage = "com.android.contacts",
-      resolvedClass = "com.android.contacts.DialActivity"
+      )
     )
 
-    assertEquals("com.android.contacts", entity.param1)
-    assertEquals("com.android.contacts.DialActivity", entity.param2)
+    assertEquals("com.example.app", entity.param1)
+    assertEquals("", entity.param2)
     assertEquals("tel:10086", bean(entity).data)
   }
 
@@ -171,6 +183,7 @@ class ThirdAppShortcutConverterTest {
       className = "com.example.app.Main",
       action = "android.intent.action.VIEW",
       data = "",
+      type = "",
       extras = listOf(
         ExtraBean.ExtraItem(TYPE_BOOLEAN, "flag", "true"),
         ExtraBean.ExtraItem(TYPE_INT, "count", "7"),

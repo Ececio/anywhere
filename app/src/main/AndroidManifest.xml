@@ -212,9 +212,17 @@
           android:host="open"
           android:scheme="anywhere" />
       </intent-filter>
+      <!--
+        Every action this bridge handles has to be declared here. Some Android builds reject an
+        explicit start when the intent action does not match one of the component's intent
+        filters, which would make the launcher shortcuts and the widget silently do nothing.
+      -->
       <intent-filter>
         <action android:name="START_IMAGE" />
         <action android:name="START_ENTITY" />
+        <action android:name="START_COLLECTOR" />
+        <action android:name="START_FROM_WIDGET" />
+        <action android:name="ACTION_START_DEVICE_CONTROL" />
       </intent-filter>
     </activity>
 

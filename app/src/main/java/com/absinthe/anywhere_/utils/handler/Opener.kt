@@ -306,32 +306,34 @@ object Opener {
       item.param2
     }
 
-    if (item.param2.isNullOrBlank() || isActivityExported(
+    val extraBean: ExtraBean? = try {
+      Gson().fromJson(item.param3, ExtraBean::class.java)
+    } catch (e: JsonSyntaxException) {
+      null
+    }
+    val action = if (extraBean == null || extraBean.action.isEmpty()) {
+      null
+    } else {
+      extraBean.action
+    }
+
+    // An action gives the system something to resolve when the saved component cannot be started
+    // (internal activity, protected activity or a component whose filters do not match the action),
+    // so those cards go through the fallback ladder instead of the shell.
+    if (item.param2.isNullOrBlank() || action != null || isActivityExported(
         context,
         ComponentName(item.param1, className.orEmpty())
       )
     ) {
-      val extraBean: ExtraBean? = try {
-        Gson().fromJson(item.param3, ExtraBean::class.java)
-      } catch (e: JsonSyntaxException) {
-        null
-      }
-      val action = if (extraBean == null || extraBean.action.isEmpty()) {
-        null
-      } else {
-        extraBean.action
-      }
-
-      val intent = if (item.param1.isNotBlank()) {
-        if (item.param2.isNullOrBlank()) {
-          IntentUtils.getLaunchAppIntent(item.param1) ?: Intent()
-        } else {
-          Intent(action).apply {
-            component = ComponentName(item.param1, className.orEmpty())
-          }
+      val intent = when {
+        !item.param2.isNullOrBlank() -> Intent(action).apply {
+          component = ComponentName(item.param1, className.orEmpty())
         }
-      } else {
-        Intent(action)
+        action != null -> Intent(action).apply {
+          item.param1.takeIf { it.isNotBlank() }?.let { setPackage(it) }
+        }
+        item.param1.isNotBlank() -> IntentUtils.getLaunchAppIntent(item.param1) ?: Intent()
+        else -> Intent()
       }
 
       // Another app's activity has to be started in its own task. Otherwise it is pushed onto
@@ -343,8 +345,11 @@ object Opener {
       }
 
       extraBean?.let {
-        if (it.data.isNotEmpty()) {
-          intent.data = it.data.toUri()
+        when {
+          it.data.isNotEmpty() && it.type.isNotEmpty() ->
+            intent.setDataAndType(it.data.toUri(), it.type)
+          it.data.isNotEmpty() -> intent.data = it.data.toUri()
+          it.type.isNotEmpty() -> intent.type = it.type
         }
 
         val extras = it.extras.toMutableList()
@@ -406,14 +411,61 @@ object Opener {
         }
       }
 
-      try {
-        context.startActivity(intent)
-      } catch (e: Exception) {
-        ToastUtil.makeText(e.toString())
-      }
+      startActivityWithFallback(context, intent)
       listener?.onOpened()
     } else {
       openByCommand(context, getItemCommand(item), item.packageName)
+    }
+  }
+
+  /**
+   * Starts [intent], walking a ladder of reduced intents when the system rejects it.
+   *
+   * Android 13 and some manufacturer builds validate the action of an explicit start against the
+   * target activity's intent filters, refuse components that are not exported and refuse components
+   * protected by a signature permission. Shortcuts published by other apps trip all three cases:
+   * they keep ACTION_MAIN for an activity without a MAIN filter, or they point at an internal
+   * activity. The fallbacks keep the card useful: the same component without its action, then the
+   * implicit intent so the app's exported entry point can handle it, and finally the app's launcher
+   * activity.
+   */
+  private fun startActivityWithFallback(context: Context, intent: Intent) {
+    val attempts = mutableListOf(intent)
+
+    if (intent.component != null) {
+      intent.withoutActionAndCategories()?.let { attempts.add(it) }
+    }
+    intent.toImplicitIntent()?.let { attempts.add(it) }
+
+    val packageName = intent.component?.packageName ?: intent.`package`.orEmpty()
+    if (packageName.isNotBlank()) {
+      IntentUtils.getLaunchAppIntent(packageName)?.let { attempts.add(it) }
+    }
+
+    var lastError: Exception? = null
+    val tried = mutableSetOf<String>()
+
+    for (attempt in attempts) {
+      val key = "${attempt.action}|${attempt.component}|${attempt.type}|${attempt.data}"
+      if (!tried.add(key)) {
+        continue
+      }
+
+      try {
+        context.startActivity(attempt)
+        if (attempt !== intent) {
+          Timber.w("Started %s with fallback: %s", intent.component, key)
+        }
+        return
+      } catch (e: Exception) {
+        lastError = e
+        Timber.w(e, "Cannot start %s, trying the next fallback", key)
+      }
+    }
+
+    lastError?.let {
+      Timber.e(it)
+      ToastUtil.makeText(it.toString())
     }
   }
 
@@ -709,5 +761,43 @@ object Opener {
 
   interface OnOpenListener {
     fun onOpened()
+  }
+}
+
+/**
+ * Returns a copy of this intent without its action and categories, or null when it has neither.
+ *
+ * Android 13 and some OEM builds reject an explicit start when the action or the categories do not
+ * match the target activity's intent filters. Dropping them still lets the component start
+ * directly, while the data and extras (the actual shortcut payload) are kept.
+ */
+private fun Intent.withoutActionAndCategories(): Intent? {
+  if (action == null && categories.isNullOrEmpty()) {
+    return null
+  }
+
+  return Intent(this).apply {
+    action = null
+    categories?.toList()?.forEach { removeCategory(it) }
+  }
+}
+
+/**
+ * Returns a copy of this intent that keeps its action, data, type and extras but lets the package
+ * manager resolve the activity again, or null when the intent has no action or no package.
+ *
+ * Shortcut intents are implicit by design. Pinning the activity that resolves today breaks as soon
+ * as that activity is internal, protected, or simply does not declare the shortcut action in its
+ * filters, so the explicit component has to be dropped before retrying.
+ */
+private fun Intent.toImplicitIntent(): Intent? {
+  val packageName = component?.packageName ?: `package` ?: return null
+  if (action == null) {
+    return null
+  }
+
+  return Intent(this).apply {
+    component = null
+    setPackage(packageName)
   }
 }

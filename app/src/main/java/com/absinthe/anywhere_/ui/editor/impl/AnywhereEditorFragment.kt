@@ -38,6 +38,7 @@ class AnywhereEditorFragment : BaseEditorFragment() {
    * Mutating [item] directly would make it equal to [doneItem] and skip the database update.
    */
   private var iconUri: String? = null
+  private var intentType: String = ""
 
   private val pickIconLauncher =
     registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
@@ -92,6 +93,7 @@ class AnywhereEditorFragment : BaseEditorFragment() {
         extraBean?.apply {
           tietIntentAction.setText(action)
           tietIntentData.setText(data)
+          intentType = type
           adapter.setList(extras)
         }
         if (it.param2?.startsWith(it.param1) == true || it.param2?.startsWith(".") == true) {
@@ -164,6 +166,7 @@ class AnywhereEditorFragment : BaseEditorFragment() {
       val extraBean = ExtraBean(
         action = binding.tietIntentAction.text.toString(),
         data = binding.tietIntentData.text.toString(),
+        type = intentType,
         extras = extras
       )
       param3 = Gson().toJson(extraBean)
@@ -200,6 +203,7 @@ class AnywhereEditorFragment : BaseEditorFragment() {
       val extraBean = ExtraBean(
         action = binding.tietIntentAction.text.toString(),
         data = binding.tietIntentData.text.toString(),
+        type = intentType,
         extras = extras
       )
       param3 = Gson().toJson(extraBean)

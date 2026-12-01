@@ -22,6 +22,7 @@ data class ExtraBean(
   @SerializedName("data") val data: String = "",
   @SerializedName("action") val action: String = "",
   @SerializedName("category") val category: String = "",
+  @SerializedName("type") val type: String = "",
   @SerializedName("extras") val extras: List<ExtraItem> = emptyList()
 ) {
   override fun toString(): String {
@@ -31,6 +32,9 @@ data class ExtraBean(
     }
     if (data.isNotBlank()) {
       sb.append(" -d ").append(quoteForShell(data))
+    }
+    if (type.isNotBlank()) {
+      sb.append(" -t ").append(quoteForShell(type))
     }
 
     for (extra in extras) {

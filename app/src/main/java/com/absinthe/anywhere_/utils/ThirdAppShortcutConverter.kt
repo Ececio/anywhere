@@ -18,17 +18,14 @@ import com.google.gson.Gson
  * [ThirdAppShortcut.toIntent] does it: booleans and integers keep their type, everything else is a
  * string.
  *
- * [resolvedPackage]/[resolvedClass] are the component found through PackageManager when the
- * shortcut intent is implicit, so the saved card can start the exact activity instead of falling
- * back to the app's launcher activity.
+ * Shortcut intents are implicit unless the publisher named a component. An implicit intent keeps
+ * its package and action here and is resolved again by the system on every launch: pinning the
+ * activity that happens to resolve today breaks as soon as that activity is internal, protected by
+ * a signature permission or simply does not declare the shortcut action in its filters.
  */
 object ThirdAppShortcutConverter {
 
-  fun toEntity(
-    shortcut: ThirdAppShortcut,
-    resolvedPackage: String? = null,
-    resolvedClass: String? = null
-  ): AnywhereEntity {
+  fun toEntity(shortcut: ThirdAppShortcut): AnywhereEntity {
     val componentPackage = shortcut.component
       ?.substringBefore('/')
       ?.takeIf { it.isNotBlank() }
@@ -40,12 +37,12 @@ object ThirdAppShortcutConverter {
       name = shortcut.label.ifBlank { shortcut.appLabel },
       appLabel = shortcut.appLabel,
       packageName = componentPackage
-        ?: resolvedPackage?.takeIf { it.isNotBlank() }
         ?: shortcut.targetPackage?.takeIf { it.isNotBlank() }
         ?: shortcut.packageName,
-      className = componentClass ?: resolvedClass,
+      className = componentClass,
       action = shortcut.action.orEmpty(),
       data = shortcut.data.orEmpty(),
+      type = shortcut.mimeType.orEmpty(),
       extras = shortcut.extras.map { (key, value) -> inferredExtra(key, value) }
     )
   }
@@ -57,17 +54,14 @@ object ThirdAppShortcutConverter {
     className: String?,
     action: String,
     data: String,
+    type: String,
     extras: List<ExtraBean.ExtraItem>
   ): AnywhereEntity {
-    // The opener ignores the action when a package is set without a class and launches the app's
-    // main activity instead, so action-only intents have to stay implicit.
-    val keepImplicit = className.isNullOrBlank() && action.isNotBlank()
-
     return AnywhereEntity(
       appName = name.ifBlank { appLabel.ifBlank { packageName } },
-      param1 = if (keepImplicit) "" else packageName,
+      param1 = packageName,
       param2 = className.orEmpty(),
-      param3 = Gson().toJson(ExtraBean(action = action, data = data, extras = extras)),
+      param3 = Gson().toJson(ExtraBean(action = action, data = data, type = type, extras = extras)),
       type = AnywhereType.Card.ACTIVITY,
       category = ""
     )
